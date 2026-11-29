@@ -844,6 +844,83 @@ theorem binary_high {a k h : ℕ} {S : Finset ℕ} (ha : 0 < a) (four : 4 ∣ a)
     have p := force prime_binary_4096 (by decide) (seed (d := 4096) r (by decide +kernel))
     exact no_square (r := 3) (by norm_num) (by decide) p (by decide))
 
+/-- If a binary component has a divisor p other than 2, every power of two
+dividing its exponent forces the next power of two to divide p-1. -/
+theorem binary_prime_order {p a : ℕ} (hp : p.Prime) (pn2 : p ≠ 2) (div : p ∣ 2^a+1) :
+    ∀ j : ℕ, 2^j ∣ a → 2^(j+1) ∣ p-1 := by
+  let : Fact p.Prime := ⟨hp⟩
+  have zero : (2 : ZMod p)^a + 1 = 0 := by
+    simpa only [Nat.cast_add, Nat.cast_pow, Nat.cast_ofNat, Nat.cast_one] using
+      (ZMod.natCast_eq_zero_iff (2^a+1) p).2 div
+  have neg : (2 : ZMod p)^a = -1 := by linear_combination zero
+  have nz : (2 : ZMod p) ≠ 0 := by
+    intro h
+    have dvd := (ZMod.natCast_eq_zero_iff 2 p).mp (by simpa using h)
+    exact pn2 ((Nat.prime_dvd_prime_iff_eq hp Nat.prime_two).mp dvd)
+  have twice {d : ℕ} (hq : d ∣ p-1) (ha : d ∣ a) : 2*d ∣ p-1 := by
+    obtain ⟨t, ht⟩ := hq
+    obtain ⟨u, hu⟩ := ha
+    rcases Nat.even_or_odd t with even | odd
+    · obtain ⟨v, hv⟩ := even
+      exact ⟨v, by rw [ht,hv]; ring⟩
+    · have f := ZMod.pow_card_sub_one_eq_one nz
+      have both : (2 : ZMod p)^(a*t) = 1 := by
+        rw [show a*t=(p-1)*u by rw [hu, ht]; ring, pow_mul, f, one_pow]
+      rw [pow_mul, neg, odd.neg_one_pow] at both
+      exact (nz (by linear_combination -both)).elim
+  intro j
+  induction j with
+  | zero =>
+    intro _
+    have odd := hp.odd_of_ne_two pn2
+    have pos := hp.pos
+    change 2 ∣ p-1
+    obtain ⟨v, hv⟩ := odd
+    omega
+  | succ j ih =>
+    intro da
+    have prev := ih ((pow_dvd_pow 2 (Nat.le_succ j)).trans da)
+    simpa only [pow_succ 2 (j+1), Nat.mul_comm (2^(j+1)) 2] using twice prev da
+
+/-- When 4 divides a, a unique simple prime is 2 modulo 3. The binary sum
+supplies it, it is 1 modulo 16384, and its successor supplies the sole 3. -/
+theorem high_binary_supplier {a k h : ℕ} {S : Finset ℕ} (ha : 0 < a) (four : 4 ∣ a)
+    (primes : ∀ p ∈ S, Nat.Prime p)
+    (balance : let b := 2^a * (19^k * 181^h)
+               (∏ q ∈ b.primeFactors, (1+q^b.factorization q)) *
+               (∏ p ∈ S, (1+p)) = (2*b) * ∏ p ∈ S, p) :
+    ∃ q ∈ S, q.Prime ∧ q % 3 = 2 ∧ q ∣ 2^a+1 ∧ 16384 ∣ q-1 ∧ 3 ∈ S ∧
+      (∀ p ∈ S, p % 3 = 2 → p = q) ∧ (∀ p ∈ S, ¬ q ∣ 1+p) ∧
+      (∀ p ∈ S, p ≠ q → ¬ 3 ∣ 1+p) := by
+  let b := 2^a*(19^k*181^h)
+  let u := ∏ p ∈ b.primeFactors, (1+p^b.factorization p)
+  let shifts := ∏ p ∈ S, (1+p)
+  have cap := capacity primes balance
+  have seed : 2^a+1 ∣ u := binary_component_dvd ha
+  have even : 2 ∣ a := (by decide : 2 ∣ 4).trans four
+  obtain ⟨t, ht⟩ := even
+  have modB : (2^a+1) % 3 = 2 := by
+    have hw : 2^a ≡ 1 [MOD 3] := by rw [ht, pow_mul]; simpa using (by decide : 2^2 ≡ 1 [MOD 3]).pow t
+    change 2^a%3=1 at hw
+    omega
+  obtain ⟨q, hq, hb, q3⟩ := prime_two_mod_three _ modB
+  have q2 : q ≠ 2 := by
+    rintro rfl
+    have := dvd_pow_self 2 ha.ne'
+    omega
+  have cq := cap q hq (outside_core_of_two_mod_three hq q2 q3)
+  have qu := hb.trans seed
+  have qs : q ∈ S := cq.1 (qu.mul_right shifts)
+  have sh {p : ℕ} (mem : p ∈ S) : 1+p ∣ shifts := Finset.dvd_prod_of_mem _ mem
+  have three : 3 ∣ 1+q := by omega
+  have c3 := cap 3 Nat.prime_three (by decide)
+  have no_next {p : ℕ} (pm : p ∈ S) (ne : p ≠ q) (dp : 3 ∣ 1+p) : False :=
+    c3.2 ((two_shifts pm qs ne dp three).mul_left u)
+  exact ⟨q, qs, hq, q3, hb, binary_prime_order hq q2 hb 13 (binary_high ha four primes balance),
+    c3.1 ((three.trans (sh qs)).mul_left u),
+    fun p pm pr => by_contra (fun ne => no_next pm ne (by omega)),
+    fun p pm hd => cq.2 (mul_dvd_mul qu (hd.trans (sh pm))), fun _ pm ne => no_next pm ne⟩
+
 /-- The possible binary exponents after the odd and even exclusions. -/
 theorem binary_classes {a k h : ℕ} {S : Finset ℕ} (ha : 3 ≤ a) (primes : ∀ p ∈ S, Nat.Prime p)
     (balance : let b := 2^a * (19^k * 181^h)
