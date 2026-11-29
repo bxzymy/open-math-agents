@@ -12,9 +12,10 @@ completions is empty for any odd multiple of 46 in either exponent.
 
 The binary exponent of any such unitary perfect number is even. An odd
 exponent at least 3 contradicts quadratic reciprocity modulo 8. If 4
-divides the exponent, then 8192 divides it. Otherwise every divisor of its
-odd half is 1 or 3 modulo 8. The two remaining hypotheses ask for
-finiteness of the binary exponents satisfying these restrictions.
+divides the exponent, the prime-chain estimate and a uniform geometric
+series bound give abundancy strictly below 2. The exponent is therefore
+twice an odd number whose divisors are all 1 or 3 modulo 8. The two
+remaining hypotheses concern only this family.
 -/
 
 namespace OMA.R_Erdos1052_erdos_1052_R2_H2_R7_H2_R1
@@ -1296,14 +1297,482 @@ theorem exponent_classes {a k h : ℕ} {S : Finset ℕ} (hh : 0 < h)
     omega
   · exact Or.inr ((by decide : 32 ∣ 256).trans high)
 
-private theorem finite_of_binary_classes (k h : ℕ) :
+private theorem geometric_prefix {x : ℚ} (nonneg : 0 ≤ x) (lt : x < 1) (N : ℕ) :
+    ∑ i ∈ range N, x^i ≤ 1/(1-x) := by
+  apply (le_div_iff₀ (by linarith)).mpr
+  rw [geom_sum_mul_neg]
+  linarith [pow_nonneg nonneg N]
+
+/-- Reciprocal mass of any finite subfamily of the four-parameter smooth
+successors. The estimate is uniform in all three unbounded exponents. -/
+theorem smooth_reciprocals (U : Finset ℕ) {d : ℕ} (hd : 0 < d)
+    (form : ∀ n ∈ U, ∃ i j k l : ℕ, l < 2 ∧ n = 2^(2*i+1)*19^j*181^k*d^l) :
+    ∑ n ∈ U, 1/(n:ℚ) ≤ (2/3)*(19/18)*(181/180)*(1+1/(d:ℚ)) := by
+  classical
+  choose! i j k l hl eq using form
+  let B := U.sup (fun n => max (i n) (max (j n) (k n))) + 1
+  let T := (range B ×ˢ range B) ×ˢ (range B ×ˢ range 2)
+  let val := fun v : (ℕ × ℕ) × (ℕ × ℕ) => 2^(2*v.1.1+1)*19^v.1.2*181^v.2.1*d^v.2.2
+  have sub : U ⊆ T.image val := by
+    intro n hn
+    have mx := Finset.le_sup (f := fun n => max (i n) (max (j n) (k n))) hn
+    refine mem_image.mpr ⟨((i n,j n),(k n,l n)), ?_, (eq n hn).symm⟩
+    simp only [T, mem_product, mem_range, B]
+    exact ⟨⟨by omega, by omega⟩, by omega, hl n hn⟩
+  have rect : ∑ v ∈ T, 1/(val v:ℚ) =
+      (1/2)*(∑ i ∈ range B, (1/4:ℚ)^i)*(∑ j ∈ range B, (1/19:ℚ)^j)*
+      (∑ k ∈ range B, (1/181:ℚ)^k)*(1+1/(d:ℚ)) := by
+    have masses (i j k l : ℕ) :
+        1/((2^(2*i+1)*19^j*181^k*d^l : ℕ):ℚ) =
+        ((1/2)*(1/4:ℚ)^i*(1/19:ℚ)^j)*((1/181:ℚ)^k*(1/(d:ℚ))^l) := by
+      push_cast
+      rw [pow_succ, pow_mul]
+      norm_num
+      simp only [one_div, inv_pow]
+      ring
+    simp only [T, Finset.sum_product, val, masses]
+    simp only [← Finset.mul_sum, ← Finset.sum_mul, Finset.sum_range_succ, Finset.sum_range_zero,
+      zero_add, pow_zero, pow_one]
+    ring
+  calc
+    ∑ n ∈ U, 1/(n:ℚ) ≤ ∑ n ∈ T.image val, 1/(n:ℚ) :=
+      sum_le_sum_of_subset_of_nonneg sub (fun _ _ _ => by positivity)
+    _ ≤ ∑ v ∈ T, 1/(val v:ℚ) := Finset.sum_image_le_of_nonneg (fun _ _ => by positivity)
+    _ = _ := rect
+    _ ≤ (1/2)*(1/(1-1/4))*(1/(1-1/19))*(1/(1-1/181))*(1+1/(d:ℚ)) := by
+      gcongr <;> apply geometric_prefix <;> norm_num
+    _ = _ := by ring
+
+private theorem finite_product_gap (P : Finset ℕ) (x : ℕ → ℚ)
+    (hx : ∀ p ∈ P, 0 ≤ x p) :
+    (∏ p ∈ P, (1 + x p)) * (1 - ∑ p ∈ P, x p) ≤ 1 := by
+  induction P using Finset.induction_on with
+  | empty => simp
+  | insert p P hmem ih =>
+    have hx0 := hx p (Finset.mem_insert_self p P)
+    have hrest : ∀ q ∈ P, 0 ≤ x q := fun q hq => hx q (Finset.mem_insert_of_mem hq)
+    have hs : 0 ≤ ∑ q ∈ P, x q := Finset.sum_nonneg hrest
+    have hp : 0 ≤ ∏ q ∈ P, (1 + x q) := Finset.prod_nonneg fun q hq => by linarith [hrest q hq]
+    rw [Finset.prod_insert hmem, Finset.sum_insert hmem]
+    calc
+      (1 + x p) * (∏ q ∈ P, (1+x q)) * (1 - (x p + ∑ q ∈ P, x q)) =
+          (∏ q ∈ P, (1+x q)) * ((1+x p)*(1-(x p + ∑ q ∈ P, x q))) := by ring
+      _ ≤ (∏ q ∈ P, (1+x q)) * (1 - ∑ q ∈ P, x q) := by
+        apply mul_le_mul_of_nonneg_left _ hp
+        nlinarith [mul_nonneg hx0 (add_nonneg hx0 hs)]
+      _ ≤ 1 := ih hrest
+
+
+/-- The full forest product, with a geometric reciprocal bound on the tail.
+The fixed short prefix contains candidate successor values, not exponents a. -/
+private theorem smooth_root_product (T : Finset ℕ) {d : ℕ} (hd : 0 < d)
+    (roots : ∀ r ∈ T, r.Prime ∧ 13 < r ∧ ∃ i j k l : ℕ, l < 2 ∧
+      r+1 = 2^(2*i+1)*19^j*181^k*d^l) :
+    let box := (range 5 ×ˢ range 4) ×ˢ (range 3 ×ˢ range 2)
+    let value := fun v : (ℕ × ℕ) × (ℕ × ℕ) => 2^(2*v.1.1+1)*19^v.1.2*181^v.2.1*d^v.2.2
+    let P := (box.image value).filter (· ≤ 512)
+    let E : Finset ℕ := (P.image (fun n : ℕ => n-1)).filter (fun p => 13 < p ∧ p.Prime)
+    let M : ℚ := (2*512/510)*((2/3)*(19/18)*(181/180)*(1+1/(d:ℚ)) - ∑ n ∈ P, 1/(n:ℚ))
+    M < 1 →
+    (∏ r ∈ T, (1+2/((r:ℚ)-1))) ≤ (∏ r ∈ E, (1+2/((r:ℚ)-1)))/(1-M) := by
+  classical
+  intro box value P E M hM
+  let big := T.filter (fun r => 512 < r+1)
+  let A := big.image (·+1)
+  let cost := fun r : ℕ => 2/((r:ℚ)-1)
+  have memP {n : ℕ} (hn : n ∈ P) : n ≤ 512 ∧ ∃ i j k l : ℕ, l < 2 ∧
+      n = 2^(2*i+1)*19^j*181^k*d^l := by
+    obtain ⟨inside, small⟩ := mem_filter.mp hn
+    obtain ⟨⟨⟨i,j⟩,k,l⟩, hbox, rfl⟩ := mem_image.mp inside
+    simp only [box,mem_product,mem_range] at hbox
+    exact ⟨small,i,j,k,l,hbox.2.2,rfl⟩
+  have total := smooth_reciprocals (P ∪ A) hd (by
+    intro n hn
+    rcases mem_union.mp hn with hp | hb
+    · exact (memP hp).2
+    · obtain ⟨r, hr, rfl⟩ := mem_image.mp hb
+      exact (roots r (mem_filter.mp hr).1).2.2)
+  have dis : Disjoint P A := Finset.disjoint_left.mpr (by
+    intro n hp hb
+    obtain ⟨r, hr, rfl⟩ := mem_image.mp hb
+    exact (not_lt_of_ge (memP hp).1) (mem_filter.mp hr).2)
+  rw [sum_union dis, show (∑ n ∈ A, 1/(n:ℚ)) = ∑ r ∈ big, 1/((r+1:ℕ):ℚ) from
+    sum_image (fun _ _ _ _ he => by omega)] at total
+  have estimate : ∑ r ∈ big, cost r ≤ M := by
+    calc
+      _ ≤ ∑ r ∈ big, (2*512/510 : ℚ)*(1/((r+1:ℕ):ℚ)) := by
+        apply sum_le_sum
+        intro r hr
+        have H : (512:ℚ) < (r:ℚ)+1 := by exact_mod_cast (mem_filter.mp hr).2
+        simp only [cost, Nat.cast_add, Nat.cast_one]
+        calc
+          _ ≤ (2*512/510 : ℚ)/((r:ℚ)+1) := by
+            rw [div_le_div_iff₀ (by linarith) (by linarith)]
+            linarith
+          _ = _ := by ring
+      _ = (2*512/510 : ℚ)* ∑ r ∈ big, 1/((r+1:ℕ):ℚ) := (Finset.mul_sum ..).symm
+      _ ≤ M := by dsimp [M]; linarith
+  have c0 {r} (hr : r ∈ big) : 0 ≤ cost r := by
+    have large : (13:ℚ) < r := by exact_mod_cast (roots r (mem_filter.mp hr).1).2.1
+    exact div_nonneg (by norm_num) (by linarith)
+  have bt : (∏ r ∈ big, (1+cost r))*(1-M) ≤ 1 := by
+    apply le_trans _ (finite_product_gap big cost (fun _ hr => c0 hr))
+    apply mul_le_mul_of_nonneg_left (by linarith)
+    exact prod_nonneg (fun r hr => by linarith [c0 hr])
+  have pre {r : ℕ} (hr : r ∈ T \ big) : r ∈ E := by
+    obtain ⟨rt, outside⟩ := mem_sdiff.mp hr
+    have bound : r+1 ≤ 512 := by
+      by_contra! larger
+      exact outside (mem_filter.mpr ⟨rt,larger⟩)
+    obtain ⟨rp,rl,i,j,k,l,hl,eq⟩ := roots r rt
+    have lower (v : ℕ) (dv : v ∣ r+1) : v ≤ 512 := (Nat.le_of_dvd (by omega) dv).trans bound
+    have hb : 2^(2*i+1) ≤ 512 := lower _ (eq ▸ (((dvd_refl _).mul_right _).mul_right _).mul_right _)
+    have hj : 19^j ≤ 512 := lower _ (eq ▸ (((dvd_refl _).mul_left _).mul_right _).mul_right _)
+    have hk : 181^k ≤ 512 := lower _ (eq ▸ (((dvd_refl _).mul_left _).mul_right _))
+    have ib : i < 5 := by
+      by_contra! five
+      have := Nat.pow_le_pow_right (by decide : 0 < 2) (by omega : 11 ≤ 2*i+1)
+      omega
+    have jb : j < 4 := by
+      by_contra! four
+      have := Nat.pow_le_pow_right (by decide : 0 < 19) four
+      omega
+    have kb : k < 3 := by
+      by_contra! three
+      have := Nat.pow_le_pow_right (by decide : 0 < 181) three
+      omega
+    have pP : r+1 ∈ P := mem_filter.mpr ⟨mem_image.mpr ⟨((i,j),k,l),
+      by simpa [box] using And.intro (And.intro ib jb) (And.intro kb hl), eq.symm⟩,bound⟩
+    exact mem_filter.mpr ⟨mem_image.mpr ⟨r+1,pP,by omega⟩, rl, rp⟩
+  have small0 {r : ℕ} (hr : r ∈ E) : 1 ≤ 1+cost r := by
+    have h : 13 < r := (mem_filter.mp hr).2.1
+    have hn : (13:ℚ)<r := by exact_mod_cast h
+    dsimp [cost]
+    linarith [div_nonneg (by norm_num : (0:ℚ) ≤ 2) (show 0 ≤ (r:ℚ)-1 by linarith)]
+  have prodSmall : (∏ r ∈ T \ big, (1+cost r)) ≤ ∏ r ∈ E, (1+cost r) := by
+    exact Finset.prod_le_prod_of_subset_of_one_le (fun _ hr => pre hr)
+      (fun _ hr => zero_le_one.trans (small0 (pre hr))) (fun _ he _ => small0 he)
+  have nonnegE : 0 ≤ ∏ r ∈ E, (1+cost r) := prod_nonneg (fun _ h => (zero_le_one.trans (small0 h)))
+  change (∏ r ∈ T, (1+cost r)) ≤ (∏ r ∈ E, (1+cost r))/(1-M)
+  rw [← prod_sdiff (show big ⊆ T from filter_subset _ _)]
+  apply (le_div_iff₀ (by linarith)).mpr
+  rw [mul_assoc]
+  calc
+    _ ≤ (∏ r ∈ E, (1+cost r))*((∏ r ∈ big, (1+cost r))*(1-M)) := by
+      apply mul_le_mul_of_nonneg_right prodSmall
+      apply mul_nonneg (prod_nonneg fun _ hr => by linarith [c0 hr])
+      linarith
+    _ ≤ (∏ r ∈ E, (1+cost r))*1 := mul_le_mul_of_nonneg_left bt nonnegE
+    _ = _ := mul_one _
+
+private theorem smooth_successor_shape {n d : ℕ} (hn : n % 3 = 2) (choice : d = 7 ∨ d = 13)
+    (support : n.primeFactors ⊆ {2,19,181,d}) (square : ¬ d*d ∣ n) :
+    ∃ i j k l : ℕ, l < 2 ∧ n = 2^(2*i+1)*19^j*181^k*d^l := by
+  have nz : n ≠ 0 := by omega
+  have dp : d.Prime := by rcases choice with rfl | rfl <;> norm_num
+  have dl : n.factorization d < 2 := by
+    by_contra! he
+    exact square (by simpa only [pow_two] using (dp.pow_dvd_iff_le_factorization nz).mpr he)
+  have decomp : n = 2^(n.factorization 2) * 19^(n.factorization 19) *
+      181^(n.factorization 181) * d^(n.factorization d) := by
+    calc
+      n = ∏ r ∈ n.primeFactors, r ^ n.factorization r := Nat.prod_primeFactors_pow_factorization nz
+      _ = ∏ r ∈ ({2,19,181,d} : Finset ℕ), r ^ n.factorization r := by
+        apply Finset.prod_subset support
+        intro r _ outside
+        have z : n.factorization r = 0 := by
+          by_contra ne
+          exact outside (by simpa [Nat.support_factorization] using Finsupp.mem_support_iff.mpr ne)
+        simp [z]
+      _ = _ := by rcases choice with rfl | rfl <;> simp [Finset.prod_insert] <;> ring
+  have nineteen := (by decide : 19 ≡ 1 [MOD 3]).pow (n.factorization 19)
+  have one81 := (by decide : 181 ≡ 1 [MOD 3]).pow (n.factorization 181)
+  have donor := (show d ≡ 1 [MOD 3] by rcases choice with rfl | rfl <;> decide).pow (n.factorization d)
+  rcases Nat.even_or_odd (n.factorization 2) with even | ⟨i, hi⟩
+  · obtain ⟨i, hi⟩ := even
+    have two : 2^(n.factorization 2) ≡ 1 [MOD 3] := by
+      rw [show n.factorization 2=2*i by omega, pow_mul]
+      simpa using (by decide : 2^2 ≡ 1 [MOD 3]).pow i
+    have all := ((two.mul nineteen).mul one81).mul donor
+    rw [← decomp] at all
+    have h1 : n ≡ 1 [MOD 3] := by simpa only [one_pow, one_mul] using all
+    change n%3=1 at h1
+    omega
+  · exact ⟨i, n.factorization 19, n.factorization 181, n.factorization d, dl, by
+      simpa only [hi] using decomp⟩
+
+/-- Removing the primes 3 and q, and the possible 7 and 13, leaves only one
+possible small donor in the prime factorization of a root's successor. -/
+theorem residual_forest_shape {a k h q u : ℕ} {S : Finset ℕ}
+    (primes : ∀ p ∈ S, Nat.Prime p)
+    (balance : u * (∏ p ∈ S, (1+p)) = (2*(2^a*(19^k*181^h))) * ∏ p ∈ S, p)
+    (special : ∀ p ∈ S, p%3=2 → p=q)
+    (usedq : ∀ p ∈ S, ¬ q ∣ 1+p) (used3 : ∀ p ∈ S, p≠q → ¬ 3 ∣ 1+p) :
+    let R := S.filter (fun p => p ≠ 3 ∧ p ≠ q ∧ p ≠ 7 ∧ p ≠ 13)
+    let d := if 13 ∈ S then 13 else 7
+    ∀ r ∈ R.filter (fun r => ∀ s ∈ R, ¬s ∣ r+1), 13 < r ∧
+      ∃ i j k l : ℕ, l < 2 ∧ r+1 = 2^(2*i+1)*19^j*181^k*d^l := by
+  classical
+  let R := S.filter (fun p => p ≠ 3 ∧ p ≠ q ∧ p ≠ 7 ∧ p ≠ 13)
+  let d := if 13 ∈ S then 13 else 7
+  change ∀ r ∈ R.filter _, 13 < r ∧ ∃ i j k l : ℕ, l < 2 ∧ r+1 = 2^(2*i+1)*19^j*181^k*d^l
+  have dcase : d=7 ∨ d=13 := by dsimp [d]; split <;> simp
+  have dp : d.Prime := by rcases dcase with e | e <;> rw [e] <;> norm_num
+  have dcop : d.Coprime (2*(19*181)) := by rcases dcase with e | e <;> rw [e] <;> decide
+  have cap := capacity primes balance
+  intro r hr
+  obtain ⟨rR, root⟩ := mem_filter.mp hr
+  obtain ⟨rs, r3, rq, r7, r13⟩ := mem_filter.mp rR
+  have rp := primes r rs
+  have r2 : r≠2 := by intro eq; exact rq (special r rs (by omega))
+  have rn3 : ¬3 ∣ r := fun dv => r3 ((Nat.prime_dvd_prime_iff_eq Nat.prime_three rp).mp dv).symm
+  have rem : r%3=1 := by
+    have h2 : r%3≠2 := fun he => rq (special r rs he)
+    omega
+  have odd := rp.odd_of_ne_two r2
+  have large : 13 < r := by have := rp.two_le; obtain ⟨t, ht⟩ := odd; omega
+  have shift : r+1 ∣ ∏ p ∈ S, (1+p) := by
+    simpa only [Nat.add_comm r 1] using Finset.dvd_prod_of_mem (fun p : ℕ => 1+p) rs
+  refine ⟨large, smooth_successor_shape (by omega) dcase ?_ ?_⟩
+  · intro s hs
+    have sp := Nat.prime_of_mem_primeFactors hs
+    have sd := Nat.dvd_of_mem_primeFactors hs
+    by_contra outside
+    simp only [Finset.mem_insert, Finset.mem_singleton, not_or] at outside
+    obtain ⟨s2,s19,s181,nd⟩ := outside
+    have sc : s.Coprime (2*(19*181)) := by
+      rw [Nat.coprime_mul_iff_right,Nat.coprime_mul_iff_right]
+      exact ⟨(Nat.coprime_primes sp Nat.prime_two).mpr s2,
+        (Nat.coprime_primes sp (by norm_num : Nat.Prime 19)).mpr s19,
+        (Nat.coprime_primes sp (by norm_num : Nat.Prime 181)).mpr s181⟩
+    have inS := (cap s sp sc).1 ((sd.trans shift).mul_left u)
+    have s3 : s≠3 := fun eq => used3 r rs rq (eq ▸ (Nat.add_comm r 1 ▸ sd))
+    have sq : s≠q := fun eq => usedq r rs (eq ▸ (Nat.add_comm r 1 ▸ sd))
+    by_cases thirteen : 13 ∈ S
+    · have s13 : s≠13 := by simpa [d, thirteen] using nd
+      have s7 : s≠7 := by
+        rintro rfl
+        have other : 7 ∣ 1+13 := by decide
+        exact (cap 7 (by norm_num) (by decide)).2
+          ((two_shifts rs thirteen r13 (Nat.add_comm r 1 ▸ sd) other).mul_left u)
+      exact root s (mem_filter.mpr ⟨inS,s3,sq,s7,s13⟩) sd
+    · have s7 : s≠7 := by simpa [d, thirteen] using nd
+      have s13 : s≠13 := fun e => thirteen (e ▸ inS)
+      exact root s (mem_filter.mpr ⟨inS,s3,sq,s7,s13⟩) sd
+  · intro square
+    exact (cap d dp dcop).2 ((square.trans shift).mul_left u)
+
+/- Rational normalization as in the parent, now with arbitrary odd exponents. -/
+private theorem general_balance_ratio {a c U : ℕ} {S : Finset ℕ} (hc : c ≠ 0)
+    (hpos : ∀ p ∈ S, 0 < p)
+    (hbal : ((2^a+1)*U) * (∏ p ∈ S, (1+p)) = 2*(2^a*c)*(∏ p ∈ S, p)) :
+    (1 + 1/(2 : ℚ)^a) * ((U : ℚ)/c) * (∏ p ∈ S, (1+1/(p : ℚ))) = 2 := by
+  have h : ((2 : ℚ)^a+1)*(U : ℚ)*(∏ p ∈ S, (1+(p : ℚ))) =
+      2*((2 : ℚ)^a*(c : ℚ))*(∏ p ∈ S, (p : ℚ)) := by
+    simpa only [Nat.cast_mul, Nat.cast_pow, Nat.cast_ofNat, Nat.cast_add, Nat.cast_one, Nat.cast_prod] using congrArg (Nat.cast : ℕ → ℚ) hbal
+  have hp : (0 : ℚ) < ∏ p ∈ S, (p : ℚ) :=
+    Finset.prod_pos fun p hp => by exact_mod_cast hpos p hp
+  have hq : (∏ p ∈ S, (1+1/(p : ℚ))) =
+      (∏ p ∈ S, (1+(p : ℚ))) / (∏ p ∈ S, (p : ℚ)) := by
+    rw [← Finset.prod_div_distrib]
+    refine Finset.prod_congr rfl fun p hp => ?_
+    have hn : (p : ℚ) ≠ 0 := by exact_mod_cast (hpos p hp).ne'
+    field_simp [hn]; ring
+  rw [hq]
+  have hn : (c : ℚ) ≠ 0 := by exact_mod_cast hc
+  have ha : (2 : ℚ)^a ≠ 0 := by positivity
+  field_simp [hp.ne',hn,ha]; linear_combination h
+
+private theorem core_ratio {a k h : ℕ} {S : Finset ℕ} (ha : 0 < a) (hk : 0 < k) (hh : 0 < h)
+    (primes : ∀ p ∈ S, Nat.Prime p)
+    (balance : let b := 2^a * (19^k * 181^h)
+               (∏ q ∈ b.primeFactors, (1+q^b.factorization q)) *
+               (∏ p ∈ S, (1+p)) = (2*b) * ∏ p ∈ S, p) :
+    (1+1/(2:ℚ)^a)*(1+1/(19:ℚ)^k)*(1+1/(181:ℚ)^h)*(∏ p ∈ S, (1+1/(p:ℚ))) = 2 := by
+  have p19 : Nat.Prime 19 := by norm_num
+  have p181 : Nat.Prime 181 := by norm_num
+  have n19 : (19:ℕ)^k ≠ 0 := by positivity
+  have n181 : (181:ℕ)^h ≠ 0 := by positivity
+  have odd : Odd (19^k*181^h : ℕ) := ((by decide : Odd 19).pow).mul ((by decide : Odd 181).pow)
+  have core : (∏ q ∈ (19^k*181^h : ℕ).primeFactors, (1+q^(19^k*181^h : ℕ).factorization q)) =
+      (1+19^k)*(1+181^h) := by
+    rw [Nat.primeFactors_mul n19 n181, Nat.primeFactors_prime_pow hk.ne' p19,
+      Nat.primeFactors_prime_pow hh.ne' p181, Finset.singleton_union, Finset.prod_pair (by decide : (19:ℕ)≠181)]
+    simp [Nat.factorization_mul n19 n181, p19.factorization_pow, p181.factorization_pow]
+  dsimp only at balance
+  rw [Core19181.sigma_power_two_times ha odd (by positivity),core] at balance
+  have ratio := general_balance_ratio (by positivity : (19^k*181^h : ℕ) ≠ 0)
+    (fun p hp => (primes p hp).pos) balance
+  push_cast at ratio
+  have index : (1+1/(19:ℚ)^k)*(1+1/(181:ℚ)^h) =
+      ((1+19^k)*(1+181^h))/(19^k*181^h) := by field_simp; ring
+  rw [mul_assoc (1+1/(2:ℚ)^a) (1+1/(19:ℚ)^k), index]
+  exact ratio
+
+private theorem core_ratio_upper {a k h : ℕ} (ha : 16 ≤ a) (hk : 2 ≤ k) (hh : 2 ≤ h) :
+    (1+1/(2:ℚ)^a)*(1+1/(19:ℚ)^k)*(1+1/(181:ℚ)^h) ≤ 1003/1000 := by
+  calc
+    _ ≤ (1+1/(2:ℚ)^16)*(1+1/(19:ℚ)^2)*(1+1/(181:ℚ)^2) := by gcongr <;> norm_num
+    _ ≤ _ := by norm_num
+
+private theorem small_prime_product (S : Finset ℕ) {q : ℕ} (hq : 16385 ≤ q) :
+    let R := S.filter (fun p => p ≠ 3 ∧ p ≠ q ∧ p ≠ 7 ∧ p ≠ 13)
+    let d := if 13 ∈ S then 13 else 7
+    (∏ p ∈ S \ R, (1+1/(p:ℚ))) ≤ (4/3)*(16386/16385)*(8/7)*(if d=13 then 14/13 else 1) := by
+  classical
+  intro R d
+  let f := fun p : ℕ => (1+1/(p:ℚ))
+  have one (p : ℕ) : 1 ≤ f p := by dsimp [f]; linarith [show 0 ≤ 1/(p:ℚ) by positivity]
+  have qlarge : (16385:ℚ) ≤ q := by exact_mod_cast hq
+  have fq : f q ≤ 16386/16385 := by
+    dsimp [f]
+    have step : 1/(q:ℚ) ≤ 1/16385 := one_div_le_one_div_of_le (by norm_num) qlarge
+    linarith
+  have qr3 : q ≠ 3 := by omega
+  have qr7 : q ≠ 7 := by omega
+  have qr13 : q ≠ 13 := by omega
+  by_cases hh : 13 ∈ S
+  · have sub : S \ R ⊆ ({3,q,7,13} : Finset ℕ) := by
+      intro p hp
+      obtain ⟨hm,absent⟩ := mem_sdiff.mp hp
+      simp only [R,mem_filter,hm,true_and] at absent
+      simp only [mem_insert,mem_singleton]
+      tauto
+    have step := prod_le_prod_of_subset_of_one_le (f := f) sub (fun p _ => zero_le_one.trans (one p))
+      (fun p _ _ => one p)
+    simp [Finset.prod_insert,qr7,qr13,Ne.symm qr3] at step
+    change (∏ p ∈ S \ R, f p) ≤ _
+    apply step.trans
+    norm_num [f,d,hh] at fq ⊢
+    linarith
+  · have sub : S \ R ⊆ ({3,q,7} : Finset ℕ) := by
+      intro p hp
+      obtain ⟨hm,absent⟩ := mem_sdiff.mp hp
+      have ne : p≠13 := fun eq => hh (eq ▸ hm)
+      simp only [R,mem_filter,hm,true_and] at absent
+      simp only [mem_insert,mem_singleton]
+      tauto
+    have step := prod_le_prod_of_subset_of_one_le (f := f) sub (fun p _ => zero_le_one.trans (one p))
+      (fun p _ _ => one p)
+    simp [Finset.prod_insert,qr7,Ne.symm qr3] at step
+    change (∏ p ∈ S \ R, f p) ≤ _
+    apply step.trans
+    norm_num [f,d,hh] at fq ⊢
+    linarith
+
+private theorem high_root_deficit (T : Finset ℕ) {d : ℕ} (choice : d=7 ∨ d=13)
+    (roots : ∀ r ∈ T, r.Prime ∧ 13 < r ∧ ∃ i j k l : ℕ, l < 2 ∧
+      r+1 = 2^(2*i+1)*19^j*181^k*d^l) :
+    (4/3:ℚ)*(16386/16385)*(1003/1000)*(8/7)*(if d=13 then 14/13 else 1)*
+      (∏ r ∈ T, (1+2/((r:ℚ)-1))) < 2 := by
+  rcases choice with rfl | rfl
+  · have bound := smooth_root_product T (by decide : 0 < 7) roots (by decide +kernel)
+    exact lt_of_le_of_lt (mul_le_mul_of_nonneg_left bound (by norm_num)) (by decide +kernel)
+  · have bound := smooth_root_product T (by decide : 0 < 13) roots (by decide +kernel)
+    exact lt_of_le_of_lt (mul_le_mul_of_nonneg_left bound (by norm_num)) (by decide +kernel)
+
+/-- For any two repeated powers of 19 and 181, an admissible binary exponent
+cannot be divisible by four. The forest estimate is uniform in k, h and a. -/
+theorem no_four_binary {a k h : ℕ} {S : Finset ℕ} (ha : 0 < a) (hk : 2 ≤ k) (hh : 2 ≤ h)
+    (four : 4 ∣ a)
+    (primes : ∀ p ∈ S, p.Prime ∧ ¬p ∣ 2^a*(19^k*181^h))
+    (balance : let b := 2^a * (19^k * 181^h)
+               (∏ q ∈ b.primeFactors, (1+q^b.factorization q)) *
+               (∏ p ∈ S, (1+p)) = (2*b) * ∏ p ∈ S, p) : False := by
+  classical
+  have hp := fun p hs => (primes p hs).1
+  obtain ⟨q,_,qp,_,_,qpow,_,uniq,qused,threeused⟩ := high_binary_supplier ha four hp balance
+  have qbound : 16385 ≤ q := by have := qp.two_le; omega
+  let R := S.filter (fun p => p ≠ 3 ∧ p ≠ q ∧ p ≠ 7 ∧ p ≠ 13)
+  let T := R.filter (fun r => ∀ s ∈ R, ¬s ∣ r+1)
+  let d := if 13 ∈ S then 13 else 7
+  have dcase : d=7 ∨ d=13 := by dsimp [d]; split <;> simp
+  have shape := residual_forest_shape hp balance uniq qused threeused
+  have roots := high_root_deficit T dcase (fun r hr =>
+    ⟨hp r (mem_filter.mp (mem_filter.mp hr).1).1, shape r hr⟩)
+  have rS : R ⊆ S := filter_subset _ _
+  have notcore {r : ℕ} (rs : r ∈ S) : r.Coprime (2*(19*181)) := by
+    have proper := (primes r rs).2
+    rw [Nat.coprime_mul_iff_right,Nat.coprime_mul_iff_right]
+    refine ⟨(Nat.coprime_primes (hp r rs) Nat.prime_two).mpr ?_,
+      (Nat.coprime_primes (hp r rs) (by norm_num : Nat.Prime 19)).mpr ?_,
+      (Nat.coprime_primes (hp r rs) (by norm_num : Nat.Prime 181)).mpr ?_⟩
+    · rintro rfl; exact proper ((dvd_pow_self 2 ha.ne').mul_right _)
+    · rintro rfl; exact proper (((dvd_pow_self 19 (by omega : k ≠ 0)).mul_right _).mul_left _)
+    · rintro rfl; exact proper (((dvd_pow_self 181 (by omega : h ≠ 0)).mul_left _).mul_left _)
+  have forest := Core19181Reflection.root_product (R := R)
+    (fun r hr => ⟨hp r (rS hr), fun he => by
+      subst r; exact (primes 2 (rS hr)).2 ((dvd_pow_self 2 ha.ne').mul_right _)⟩)
+    (by
+      intro r hr p pm s sm pd sd
+      by_contra ne
+      have cap := (capacity hp balance r (hp r (rS hr)) (notcore (rS hr))).2
+      exact cap ((two_shifts (rS pm) (rS sm) ne (Nat.add_comm p 1 ▸ pd) (Nat.add_comm s 1 ▸ sd)).mul_left _))
+  let F := fun p : ℕ => 1+1/(p:ℚ)
+  let C := (1+1/(2:ℚ)^a)*(1+1/(19:ℚ)^k)*(1+1/(181:ℚ)^h)
+  have exactIndex : C * (∏ p ∈ S, F p) = 2 := core_ratio ha (by omega) (by omega) hp balance
+  rw [← prod_sdiff rS, ← mul_assoc] at exactIndex
+  have bigIndex : C ≤ 1003/1000 := by
+    have high := binary_high ha four hp balance
+    exact core_ratio_upper (by omega) hk hh
+  have pref := small_prime_product S qbound
+  have coeff : C*(∏ p ∈ S \ R, F p) ≤ (4/3:ℚ)*(16386/16385)*(1003/1000)*(8/7)*
+      (if d=13 then 14/13 else 1) := by
+    calc
+      _ ≤ (1003/1000:ℚ)*((4/3)*(16386/16385)*(8/7)*(if d=13 then 14/13 else 1)) := by
+        apply mul_le_mul bigIndex pref
+        · exact prod_nonneg (fun p _ => by change 0 ≤ 1+1/(p:ℚ); positivity)
+        · norm_num
+      _ = _ := by ring
+  have capIndex : 2 ≤ (4/3:ℚ)*(16386/16385)*(1003/1000)*(8/7)*(if d=13 then 14/13 else 1)*
+      (∏ r ∈ T, (1+2/((r:ℚ)-1))) := by
+    calc
+      2 = (C*(∏ p ∈ S \ R, F p))*(∏ p ∈ R, F p) := exactIndex.symm
+      _ ≤ _ := by
+        apply mul_le_mul coeff forest
+        · exact prod_nonneg (fun p _ => by change 0 ≤ 1+1/(p:ℚ); positivity)
+        · split <;> norm_num
+  exact (not_lt_of_ge capIndex) roots
+
+/-- The only remaining binary exponents are twice odd numbers whose divisors
+are all 1 or 3 modulo 8. This uses the full arithmetic balance. -/
+theorem binary_twice_odd {a k h : ℕ} {S : Finset ℕ} (ha : 3 ≤ a) (hk : 2 ≤ k) (hh : 2 ≤ h)
+    (primes : ∀ p ∈ S, p.Prime ∧ ¬p ∣ 2^a*(19^k*181^h))
+    (balance : let b := 2^a * (19^k * 181^h)
+               (∏ q ∈ b.primeFactors, (1+q^b.factorization q)) *
+               (∏ p ∈ S, (1+p)) = (2*b) * ∏ p ∈ S, p) :
+    a % 4 = 2 ∧ ∀ d : ℕ, d ∣ a/2 → d%8=1 ∨ d%8=3 := by
+  rcases binary_classes ha (fun p hm => (primes p hm).1) balance with low | high
+  · exact low
+  · exact (no_four_binary (by omega) hk hh ((by decide : 4 ∣ 8192).trans high) primes balance).elim
+
+/-- The exact binary exponent restriction for an actual unitary perfect number
+with repeated odd part 19^k · 181^h. -/
+theorem unitary_core_twice_odd {n k h : ℕ} (hn : Erdos1052.IsUnitaryPerfect n) (hk : 2 ≤ k) (hh : 2 ≤ h)
+    (core : (∏ p ∈ n.primeFactors.filter (fun p => p ≠ 2 ∧ n.factorization p ≠ 1),
+      p^n.factorization p) = 19^k * 181^h) :
+    n.factorization 2 % 4 = 2 ∧ ∀ d : ℕ, d ∣ n.factorization 2 / 2 → d%8=1 ∨ d%8=3 := by
+  have split := OMA.R_Erdos1052_erdos_1052_R2.decompose hn
+  dsimp only at split
+  rw [core] at split
+  obtain ⟨_, _, S, _, hp, eqn, repr, _⟩ := split
+  have ha : 3 ≤ n.factorization 2 := by
+    by_contra! hz
+    have d19 : 19 ∣ n := by
+      rw [repr]
+      exact (((dvd_pow_self 19 (by omega : k ≠ 0)).mul_right (181^h)).mul_left (2^n.factorization 2)).mul_right _
+    rcases OMA.R_Erdos1052_erdos_1052_R2.small_two_exponent hn (by omega) with he | he | he <;>
+      rw [he] at d19 <;> norm_num at d19
+  exact binary_twice_odd ha hk hh hp eqn
+
+private theorem finite_of_binary_classes (k h : ℕ) (hk : 2 ≤ k) (hh : 2 ≤ h) :
     let c := 19^k*181^h
     let feasible := fun a : ℕ =>
       let b := 2^a*c
       let u := ∏ q ∈ b.primeFactors, (1+q^b.factorization q)
       5 ≤ a ∧ ∃ S : Finset ℕ, 4 ≤ S.card ∧ S ⊆ Finset.Icc 3 u ∧
         (∀ p ∈ S, p.Prime ∧ ¬ p ∣ b) ∧ u*(∏ p ∈ S, (1+p)) = (2*b)*∏ p ∈ S, p
-    {a : ℕ | ((a % 4 = 2 ∧ ∀ d : ℕ, d ∣ a/2 → d%8=1 ∨ d%8=3) ∨ 8192 ∣ a) ∧ feasible a}.Finite →
+    {a : ℕ | (a % 4 = 2 ∧ ∀ d : ℕ, d ∣ a/2 → d%8=1 ∨ d%8=3) ∧ feasible a}.Finite →
       {a : ℕ | feasible a}.Finite := by
   dsimp only
   intro known
@@ -1311,7 +1780,7 @@ private theorem finite_of_binary_classes (k h : ℕ) :
   intro a feasible
   refine ⟨?_, feasible⟩
   obtain ⟨ha, S, _, _, hp, eqn⟩ := feasible
-  exact binary_classes (by omega : 3 ≤ a) (fun p hm => (hp p hm).1) eqn
+  exact binary_twice_odd (by omega : 3 ≤ a) hk hh hp eqn
 
 /-- One factor of 2 in h, and no odd prime factor of h below 41. -/
 def H1 : Prop :=
@@ -1320,7 +1789,7 @@ def H1 : Prop :=
     let c := 19 ^ k * 181 ^ h
     {a : ℕ | let b := 2 ^ a * c
              let u := ∏ q ∈ b.primeFactors, (1 + q ^ b.factorization q)
-             ((a % 4 = 2 ∧ ∀ d : ℕ, d ∣ a/2 → d%8=1 ∨ d%8=3) ∨ 8192 ∣ a) ∧
+             (a % 4 = 2 ∧ ∀ d : ℕ, d ∣ a/2 → d%8=1 ∨ d%8=3) ∧
              5 ≤ a ∧ ∃ S : Finset ℕ, 4 ≤ S.card ∧ S ⊆ Finset.Icc 3 u ∧
                (∀ p ∈ S, p.Prime ∧ ¬ p ∣ b) ∧
                u * (∏ p ∈ S, (1 + p)) = (2 * b) * ∏ p ∈ S, p}.Finite
@@ -1332,7 +1801,7 @@ def H2 : Prop :=
     let c := 19 ^ k * 181 ^ h
     {a : ℕ | let b := 2 ^ a * c
              let u := ∏ q ∈ b.primeFactors, (1 + q ^ b.factorization q)
-             ((a % 4 = 2 ∧ ∀ d : ℕ, d ∣ a/2 → d%8=1 ∨ d%8=3) ∨ 8192 ∣ a) ∧
+             (a % 4 = 2 ∧ ∀ d : ℕ, d ∣ a/2 → d%8=1 ∨ d%8=3) ∧
              5 ≤ a ∧ ∃ S : Finset ℕ, 4 ≤ S.card ∧ S ⊆ Finset.Icc 3 u ∧
                (∀ p ∈ S, p.Prime ∧ ¬ p ∣ b) ∧
                u * (∏ p ∈ S, (1 + p)) = (2 * b) * ∏ p ∈ S, p}.Finite
@@ -1341,9 +1810,9 @@ theorem main : H1 → H2 → OMA.R_Erdos1052_erdos_1052_R2_H2_R7.H2 := by
   intro low_family high_family k h hk hh nonsquare
   by_cases ck : (k % 4 = 2 ∧ Nat.Coprime 3710369067405 k) ∨ 256 ∣ k
   · by_cases low : h % 4 = 2 ∧ Nat.Coprime 3710369067405 h
-    · exact finite_of_binary_classes k h (low_family k h hk hh nonsquare ck low.1 low.2)
+    · exact finite_of_binary_classes k h hk hh (low_family k h hk hh nonsquare ck low.1 low.2)
     by_cases high : 256 ∣ h
-    · exact finite_of_binary_classes k h (high_family k h hk hh ck high)
+    · exact finite_of_binary_classes k h hk hh (high_family k h hk hh ck high)
     apply (Set.finite_empty : (∅ : Set ℕ).Finite).subset
     rintro a ⟨_, S, _, _, hp, eqn⟩
     exact ((allowed_h_refined (by omega : 0 < h) (fun p hm => (hp p hm).1) eqn).elim low high).elim
